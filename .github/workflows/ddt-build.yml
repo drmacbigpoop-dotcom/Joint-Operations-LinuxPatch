@@ -2,10 +2,9 @@
 # Copyright (C) 2026 Hound Protocol and contributors
 name: DDT build
 
-# Builds the loader (dinput8.dll) and the launcher (DiamondDogsTogether.exe) of the imported DDT snapshot in ddt/ on a
-# Windows runner (ADR 0041). Runs only when started by hand (Actions > DDT build > Run workflow). The binaries stay as
-# workflow artifacts for 14 days: nothing is committed or released from here (hard rule 1), and nothing in ddt/ is
-# installed into a game by this workflow.
+# Builds the patched loader and packages the native Linux launcher (jo-launcher) for Proton testing.
+# The Windows job supplies the loader and player files; the Linux job builds the native launcher. Artifacts stay
+# available for 14 days. Nothing is released or installed into a game by this workflow.
 on:
   workflow_dispatch:
     inputs:
@@ -72,4 +71,62 @@ jobs:
             ddt/out/*.exe
             ddt/out/SHA256SUMS.txt
             ddt/out/player/*.zip
+          retention-days: 14
+
+  linux-launcher:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build native Linux launcher and tests
+        env:
+          MGS_COOP_TIER_TAG: silver-1h
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev cmake g++ xvfb
+          cmake -S ddt -B build-linux -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux --target jo_launcher jo_linux_shim_tests jo_steam_locate_host_tests jo_tier_host_tests --parallel
+      - name: Run Linux launcher tests
+        run: |
+          cd build-linux
+          ./jo_linux_shim_tests
+          ./jo_steam_locate_host_tests
+          ./jo_tier_host_tests
+          ./jo-launcher --selftest
+          mkdir shots
+          xvfb-run -a -s "-screen 0 1280x800x24" ./jo-launcher --screenshot-all shots
+          test "$(ls shots | wc -l)" -ge 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jo-launcher
+          path: build-linux/jo-launcher
+          retention-days: 14
+
+  package-linux:
+    needs: [build, linux-launcher]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: ddt-build-${{ inputs.configuration }}
+          path: windows-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: jo-launcher
+          path: linux-launcher
+      - name: Assemble Linux player ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          player_zip="$(find windows-build/player -maxdepth 1 -type f -name 'JointOperations-ddt-*-ci.zip' -print -quit)"
+          test -n "$player_zip"
+          python3 ddt/tools/make_linux_package.py \
+            --windows-zip "$player_zip" \
+            --launcher linux-launcher/jo-launcher \
+            --out Joint-Operations-Proton-Test-Linux.zip
+          unzip -l Joint-Operations-Proton-Test-Linux.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joint-operations-proton-test-linux
+          path: Joint-Operations-Proton-Test-Linux.zip
           retention-days: 14
