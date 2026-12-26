@@ -80,6 +80,11 @@ if(GIT_FOUND)
     set(MGS_COOP_BUILD_ID "${PROJECT_VERSION}+${_mgs_git_hash}")
   endif()
 endif()
+# An explicitly supplied build ID is used for compatibility test builds that
+# must identify as the upstream release they were derived from.
+if(DEFINED MGS_COOP_BUILD_ID_OVERRIDE AND NOT "${MGS_COOP_BUILD_ID_OVERRIDE}" STREQUAL "")
+  set(MGS_COOP_BUILD_ID "${MGS_COOP_BUILD_ID_OVERRIDE}")
+endif()
 message(STATUS "mgs-coop build id ${MGS_COOP_BUILD_ID}")
 include(cmake/test_shards.cmake) # mgs_add_test_shards: one long fixture as parallel CTest entries
 include(cmake/characters.cmake) # character selection; its target part is deferred to the end of this file
