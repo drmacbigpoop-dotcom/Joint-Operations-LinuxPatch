@@ -6,6 +6,9 @@ name: DDT build
 # The Windows job supplies the loader and player files; the Linux job builds the native launcher. Artifacts stay
 # available for 14 days. Nothing is released or installed into a game by this workflow.
 on:
+  push:
+    branches:
+      - proton-lsteamclient-test
   workflow_dispatch:
     inputs:
       configuration:
@@ -43,7 +46,11 @@ jobs:
         working-directory: ddt
         run: |
           # build.ps1 sets the compiler environment for its own process, so configure and build run in one step
-          ./tools/build.ps1 -Configuration ${{ inputs.configuration }} -ReleaseGun -ConfigureOnly
+          ./tools/build.ps1 -Configuration ${{ inputs.configuration || 'Release' }} -ReleaseGun -ConfigureOnly
+          if ($LASTEXITCODE -ne 0) { throw 'initial CMake configure failed' }
+          # Keep the release build identity used by Windows Silver 1-H peers.
+          cmake -S . -B build/native -DMGS_COOP_BUILD_ID_OVERRIDE=0.15.5+20d61a4
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure with Silver 1-H build ID failed' }
           # DDT builds with /W4 /WX; the runner's newer MSVC adds warnings (for example C4127). _CL_ is appended to every cl command, so /WX- wins.
           $env:_CL_ = '/WX-'
           cmake --build build/native --target mgs_coop_probe ddt_launcher --parallel
@@ -65,7 +72,7 @@ jobs:
           Get-Content out/player/package/mgs-coop/package.json -Raw | ConvertFrom-Json | Select-Object product, version, layout | Format-List
       - uses: actions/upload-artifact@v7
         with:
-          name: ddt-build-${{ inputs.configuration }}
+          name: ddt-build-${{ inputs.configuration || 'Release' }}
           path: |
             ddt/out/*.dll
             ddt/out/*.exe
@@ -108,7 +115,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          name: ddt-build-${{ inputs.configuration }}
+          name: ddt-build-${{ inputs.configuration || 'Release' }}
           path: windows-build
       - uses: actions/download-artifact@v4
         with:
